@@ -31,10 +31,12 @@ jobs:
           test -x toolchains/gcc64/bin/aarch64-linux-android-elfedit
           ln -sf aarch64-linux-android-elfedit toolchains/gcc64/bin/aarch64-linux-androidkernel-elfedit
 
-      - name: Restore ccache
+      - name: Restore build output and ccache
         uses: actions/cache/restore@v4
         with:
-          path: .ccache
+          path: |
+            .ccache
+            out
           key: ${{ runner.os }}-ccache-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-ccache-${{ github.ref_name }}-
@@ -53,6 +55,9 @@ jobs:
           export CROSS_COMPILE="$GITHUB_WORKSPACE/toolchains/gcc64/bin/aarch64-linux-androidkernel-"
           export CROSS_COMPILE_COMPAT="$GITHUB_WORKSPACE/toolchains/gcc32/bin/arm-linux-androideabi-"
 
+          echo "=== Compiler version ==="
+          clang --version | sed -n '1p'
+
           echo "=== Initial ccache statistics ==="
           ccache -s
           ccache -z
@@ -61,6 +66,9 @@ jobs:
           cp blossom_defconfig.saved out/.config
 
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache gcc" CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_COMPAT="$CROSS_COMPILE_COMPAT" CLANG_TRIPLE=aarch64-linux-gnu- olddefconfig 2>&1 | tee config.log
+
+          echo "=== Compiler version recorded by Kconfig ==="
+          grep -E "^(CONFIG_CC_IS_CLANG|CONFIG_CLANG_VERSION)=" out/.config || true
 
           echo "=== Isolated kernel/configs.o: 10-minute limit ==="
           timeout --signal=TERM --kill-after=30s 10m make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache gcc" CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_COMPAT="$CROSS_COMPILE_COMPAT" CLANG_TRIPLE=aarch64-linux-gnu- kernel/configs.o 2>&1 | tee configs-object.log
@@ -102,11 +110,13 @@ jobs:
 
           exit "$BUILD_STATUS"
 
-      - name: Save ccache
+      - name: Save build output and ccache
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: .ccache
+          path: |
+            .ccache
+            out
           key: ${{ runner.os }}-ccache-${{ github.ref_name }}-${{ github.run_id }}
 
       - name: Upload kernel artifacts
